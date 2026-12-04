@@ -7,6 +7,7 @@ const crypto = require("crypto")
 const oauthErrorRedirect = require('./oauthErrorRedirect')
 const renderPkceRedirect = require('./renderPkceRedirect')
 const signinInstruction = require('./signinInstruction')
+const xamanApiError = require('./xamanApiError')
 
 const genHash = function genHash (client, token) {
   const _token = token || crypto.randomBytes(12).toString('hex')
@@ -144,7 +145,7 @@ module.exports = {
         txjson: {
           TransactionType: 'SignIn'
         }
-      })
+      }, true) // returnErrors: a refusal of the API comes as an error with its code. Without it the SDK gives null.
 
       if (payload && typeof payload?.uuid === 'string') {
         // The flow's own token is stored with the challenge (`__t`): the return step must come with the same one.
@@ -163,12 +164,18 @@ module.exports = {
         return res.redirect(payload.next.always)
       }
     } catch (e) {
-      return returnError(req, res, 'xaman_api_err', e.message, 503, {})
+      // The sign request was not made. The answer says why when the Xaman API refused it (the application is rate
+      // limited, disabled, ...), with the status that goes with it: see fn/xamanApiError.js. The log line has the
+      // client, the code and the reference of the API; the text of an error that is not of the API stays in the log.
+      const answer = xamanApiError(e)
+      console.log('Sign in not started', answer.type, String(req.query?.client_id), answer.fromApi ? `${answer.code ?? '-'} ${answer.reference ?? '-'}` : String(e?.message))
+      return returnError(req, res, answer.type, answer.message, answer.status, {})
     }
 
-    // No payload and no error (the Xaman API refused: application disabled, rate limit, ...). This read `e`, which
-    // does not exist here: a ReferenceError, no response, the request stayed open (24,733 times in the error log).
-    return returnError(req, res, 'xaman_api_final_err', 'Error communicating to the Xaman API', 500, {})
+    // The API answered with no sign request and no error
+    const answer = xamanApiError.noPayload()
+    console.log('Sign in not started', answer.type, String(req.query?.client_id))
+    return returnError(req, res, answer.type, answer.message, answer.status, {})
   },
   handleXummSignin: async function handleXummSignin (req, res) {
     try {
