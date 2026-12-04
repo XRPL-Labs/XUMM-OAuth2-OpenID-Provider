@@ -86,11 +86,20 @@ const datastore = {
 }
 
 // ---- Fake Xaman SDK: every created sign request is counted
-const sdk = { created: [], noPayload: false }
+// `apiAnswer`: what the API answers in place of a sign request. The error for it is made by the real SDK code
+// (throwIfError), as payload.create does with returnErrors. `fetchFails`: the API gives no JSON (the SDK error text).
+const { throwIfError } = require('xumm-sdk/dist/src/utils')
+const sdk = { created: [], noPayload: false, apiAnswer: null, fetchFails: false, returnErrors: [] }
 class XummSdk {
   constructor (key, secret) {
     this.payload = {
-      create: async payload => {
+      create: async (payload, returnErrors = false) => {
+        sdk.returnErrors.push(returnErrors)
+        if (sdk.fetchFails) throw new Error('Unexpected response from XUMM API [POST:payload]')
+        if (sdk.apiAnswer) {
+          if (returnErrors) throwIfError(sdk.apiAnswer)
+          return null // without returnErrors the SDK gives null for a refusal
+        }
         const uuid = crypto.randomUUID()
         sdk.created.push({ uuid, key, secret, instruction: payload.custom_meta.instruction })
         if (sdk.noPayload) return null // the SDK gives null when the API gave no payload
@@ -468,8 +477,8 @@ const suite = async () => {
       eq(startError.res.statusCode, 500)
       eq(startError.res.value.error, 'server_error')
       eq(startError.res.value.error_description, 'Unexpected error')
-      eq(noPayload.res.statusCode, 500, 'the API gives no payload: as before')
-      eq(noPayload.res.value.error, 'xaman_api_final_err')
+      eq(noPayload.res.statusCode, 502, 'the API gives no payload and no error: not a fault of this server')
+      eq(noPayload.res.value.error, 'xaman_api_no_payload')
     }
     ok(logged.some(line => line === 'handleACPKCEAuthRequest error SQL text that must stay in the log'), 'the error text is in the log')
     ok(logged.some(line => line === 'handleImplicitAuthRequest error the answer could not be written'))
@@ -482,6 +491,86 @@ const suite = async () => {
       else ok(res.kind === 'html' && /Unexpected error/.test(res.value) && !/Cannot read/.test(res.value), 'the error page, no error text')
     }
     ok(logged.some(line => /^signin error Cannot read/.test(line)))
+  }
+
+  // 8. The Xaman API does not make the sign request: the answer says why, with the status that goes with it
+  {
+    const xamanApiError = require('../fn/xamanApiError')
+    const REFERENCE = '0a1b2c3d-1111-4222-8333-444455556666'
+    const refused = code => ({ error: { reference: REFERENCE, code } })
+    const cases = [
+      // the application is over its limit (calls per minute, or sign requests per day): both are code 429
+      { api: refused(429), status: 429, type: 'application_rate_limited', text: /^This application is rate limited: it made too many sign in requests\. .*Please try again later\. \(code 429, reference 0a1b2c3d-1111-4222-8333-444455556666\)$/ },
+      { api: refused(810), status: 403, type: 'application_disabled', text: /^This application is disabled\. .*\(code 810, reference 0a1b2c3d-1111-4222-8333-444455556666\)$/ },
+      { api: refused(811), status: 502, type: 'xaman_api_refused', text: /^The Xaman API refused the sign in request of this application\. \(code 811, reference 0a1b2c3d-1111-4222-8333-444455556666\)$/ },
+      { api: refused(603), status: 502, type: 'xaman_api_refused', text: /\(code 603, reference / },
+      { fetchFails: true, status: 503, type: 'xaman_api_unavailable', text: /^The Xaman API gave no answer\. Please try again in a moment\.$/ }
+    ]
+    for (const flow of FLOWS) {
+      for (const c of cases) {
+        newWindow()
+        const requests = sdk.created.length
+        const rows = tables.xumm_challenge.length
+        logged.length = 0
+        sdk.apiAnswer = c.api || null
+        sdk.fetchFails = c.fetchFails === true
+        const json = await call(auth, { query: startQuery(flow), json: true, address: '192.0.2.60' })
+        const page = await call(auth, { query: startQuery(flow), address: '192.0.2.60' })
+        sdk.apiAnswer = null
+        sdk.fetchFails = false
+
+        eq(json.res.statusCode, c.status, c.type + ': status')
+        eq(json.res.kind, 'json')
+        eq(json.res.value.error, c.type)
+        ok(c.text.test(json.res.value.error_description), c.type + ': ' + json.res.value.error_description)
+        eq(page.res.statusCode, c.status, c.type + ': status of the page')
+        eq(page.res.kind, 'html', 'the error page')
+        ok(page.res.value.includes('Error: ' + c.type), 'the page has the kind of error')
+        ok(c.text.test(json.res.value.error_description) && page.res.value.includes(json.res.value.error_description.split('.')[0]), 'the page has the text')
+        ok(json.res.statusCode !== 500 && page.res.statusCode !== 500, 'never 500 for an answer of the API')
+        eq(sdk.created.length, requests, 'no sign request')
+        eq(tables.xumm_challenge.length, rows, 'no challenge row')
+        // One log line per request: the kind, the client, the code and the reference of the API
+        const lines = logged.filter(line => line.startsWith('Sign in not started'))
+        eq(lines.length, 2)
+        eq(lines[0], c.api ? `Sign in not started ${c.type} ${CLIENT_A} ${c.api.error.code} ${REFERENCE}` : `Sign in not started ${c.type} ${CLIENT_A} - -`)
+      }
+    }
+    ok(sdk.returnErrors.length > 0 && sdk.returnErrors.every(value => value === true), 'the SDK is always asked for its errors')
+
+    // The kinds of error, one by one
+    const limited = xamanApiError(new Error('Error code 429, see XUMM Dev Console, reference: ' + REFERENCE))
+    eq(limited.status, 429)
+    eq(limited.code, 429)
+    eq(limited.reference, REFERENCE)
+    eq(limited.fromApi, true)
+    eq(xamanApiError('Error code 429, see XUMM Dev Console, reference: ' + REFERENCE).status, 429, 'a text is read as an error text')
+    // An error that is not of the API (database, a text that only looks like it): a general text, its own text is not shown
+    for (const other of [new Error('SQL text that must stay in the log'), new Error('Error code 429, see XUMM Dev Console, reference: <script>'), new Error('x Error code 429, see XUMM Dev Console, reference: ' + REFERENCE), new Error(''), null, undefined, {}, 429]) {
+      const answer = xamanApiError(other)
+      eq(answer.status, 503)
+      eq(answer.type, 'xaman_signin_start_err')
+      eq(answer.fromApi, false)
+      eq(answer.message, 'Could not start the Xaman Sign In. Please try again in a moment.')
+    }
+    eq(xamanApiError.noPayload().status, 502)
+    for (const answer of [limited, xamanApiError(new Error('Unexpected response from XUMM API [POST:payload]')), xamanApiError(null), xamanApiError.noPayload()]) {
+      ok([403, 429, 502, 503].includes(answer.status) && typeof answer.type === 'string' && typeof answer.message === 'string')
+    }
+
+    // An error before the API is asked (the client record is not read): the general text, the error text in the log only
+    newWindow()
+    logged.length = 0
+    const realCreateQuery = datastore.createQuery
+    let queries = 0
+    // The third query of a start is the one for the SDK of the client (after the two checks of the client)
+    datastore.createQuery = dataset => { if (dataset === 'client' && ++queries === 3) throw new Error('SQL text that must stay in the log'); return realCreateQuery(dataset) }
+    const dbError = await call(auth, { query: startQuery(CODE), json: true, address: '192.0.2.61' })
+    datastore.createQuery = realCreateQuery
+    eq(dbError.res.statusCode, 503)
+    eq(dbError.res.value.error, 'xaman_signin_start_err')
+    ok(!/SQL/.test(dbError.res.value.error_description), 'no error text in the answer')
+    ok(logged.some(line => line === `Sign in not started xaman_signin_start_err ${CLIENT_A} SQL text that must stay in the log`), 'the error text is in the log: ' + logged.join(' / '))
   }
 
   await new Promise(resolve => setTimeout(resolve, 20))
