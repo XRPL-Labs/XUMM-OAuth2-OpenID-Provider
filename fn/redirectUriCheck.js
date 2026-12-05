@@ -89,6 +89,9 @@ module.exports = function redirectUriCheck(dbresult, uri) {
   // A URI has no control characters (tab, line break, ...): a URL parser drops some of them, so the URI that is
   // checked would not be the URI that is used
   if (/[\u0000-\u001f\u007f]/.test(uri)) return false
+  // A URI has no backslash before its query (RFC 3986). A browser reads `\` as `/`, other URL readers do not: the
+  // host that is checked here must be the host for every reader of the URI
+  if (uri.split(/[?#]/)[0].includes('\\')) return false
   const registered = dbresult?.[0]?.[0]?.['redirect-url']
   if (typeof registered !== 'string') return false
 

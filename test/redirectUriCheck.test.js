@@ -8,6 +8,7 @@ const yes = [
   [['https://xpmarket.com'], 'https://xpmarket.com'],
   [['https://xpmarket.com'], 'https://xpmarket.com/'],
   [['https://xpmarket.com'], 'https://xpmarket.com/callback?x=1#y'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/callback?path=a\\b#c\\d'], // a backslash after the `?` is data
   [['https://xpmarket.com/'], 'https://xpmarket.com/callback'],
   [['https://XPMarket.com'], 'https://xpmarket.com/callback'],
   [['https://xpmarket.com'], 'https://XPMARKET.COM/callback'],
@@ -105,6 +106,20 @@ const no = [
   [['file:///C:/Users/dev/app/'], 'file:///C:/Users/other/'],
   [['myapp://callback'], 'myapp://callbackx'],
   [['myapp://callback'], 'otherapp://callback'],
+  // A backslash before the query: a browser reads it as `/`, other URL readers do not
+  [['https://xpmarket.com'], 'https://xpmarket.com\\@other.example/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com\\\\@other.example/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com\\.other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com\\other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/\\other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com\\/other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com:443\\@other.example'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb\\..\\x'],
+  [['https://xpmarket.com'], 'https:\\\\xpmarket.com/cb'],
+  [['https://*.example.com'], 'https://a.example.com\\@other.example'],
+  [['http://localhost'], 'http://localhost\\@other.example'],
+  [['myapp://callback'], 'myapp://callback\\x'],
+  [['myapp://'], 'myapp://x\\y'],
   // Control characters (tab, line break, ...) anywhere in the URI
   [['https://xpmarket.com'], 'https://xpmarket.co?x\nm'],
   [['https://xpmarket.com'], 'https://xpmarket.co#x\nm'],
