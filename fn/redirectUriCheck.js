@@ -32,14 +32,29 @@ const parse = uri => {
   }
 }
 
-// The path starts with the registered path (as before: `/call` allows `/callback`). Inside one origin the path is not a
-// security boundary; the URL parser already resolved `..` and `.`.
+// The path is the registered path, or a path below it: `/cb` allows `/cb` and `/cb/done`, not `/cbx` (until 2026-12 the
+// start of the text was enough). A registered URI without a path allows every path of that origin: most applications
+// register only the origin and return to the page the user came from. The URL parser already resolved `..` and `.`.
 const pathAllowed = (registered, requested) => {
   // `/cb/*` is `/cb/` (a `*` at the end of the path was never a pattern: such entries matched nothing before)
   const r = registered.replace(/\*+$/, '').replace(/\/+$/, '')
   if (r === '') return true
-  if (/%2f|%5c|%2e|\\/i.test(requested)) return false
-  return requested.startsWith(r)
+  return requested === r || requested.startsWith(r + '/')
+}
+
+// A web URI (http / https), as text before any parser reads it:
+// - The host has only letters, digits, `.`, `-`, `_` (and `:` `[` `]` for a port or an IPv6 address). Another character
+//   (percent code, a character a parser drops or maps, such as a soft hyphen) can make the host that is checked here
+//   differ from the host another reader of the URI sees. A name with other characters: use its `xn--` form.
+// - The path has no empty part (`//`) and no percent code of a slash, backslash, dot, percent sign, tab, line break
+//   or NUL: a site that reads its own path can take such a part for another site or for a header line.
+const WEB_URI = /^https?:\/\/([^/?#]*)([^?#]*)/i
+const webUriTextAllowed = uri => {
+  const m = String(uri).match(WEB_URI)
+  if (!m) return true
+  if (!/^[a-z0-9._:[\]-]*$/i.test(m[1])) return false
+  if (m[2].includes('//') || /%(2f|5c|2e|25|0d|0a|09|00)/i.test(m[2])) return false
+  return true
 }
 
 // Loopback (development): registered WITHOUT a port allows any port, as the prefix match did
@@ -92,6 +107,7 @@ module.exports = function redirectUriCheck(dbresult, uri) {
   // A URI has no backslash before its query (RFC 3986). A browser reads `\` as `/`, other URL readers do not: the
   // host that is checked here must be the host for every reader of the URI
   if (uri.split(/[?#]/)[0].includes('\\')) return false
+  if (!webUriTextAllowed(uri)) return false
   const registered = dbresult?.[0]?.[0]?.['redirect-url']
   if (typeof registered !== 'string') return false
 

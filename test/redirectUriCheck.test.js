@@ -42,7 +42,11 @@ const yes = [
   [['https://kwokfi-dev--**.web.app'], 'https://kwokfi-dev--pr12-abc.web.app'],
   [['https://*.example.co.uk'], 'https://shop.example.co.uk'],
   [['file:///C:/Users/dev/app/'], 'file:///C:/Users/dev/app/index.html'],
-  [['https://xpmarket.com/call'], 'https://xpmarket.com/callback'], // path prefix, same origin (as before)
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb/a/b?next=https://xpmarket.com//x%2f'], // the query is data
+  [['https://xpmarket.com'], 'https://xpmarket.com/@user/page'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/a%20b/c'],
+  [['http://[::1]:3000'], 'http://[::1]:3000/cb'],
+  [['https://my_app.example.com'], 'https://my_app.example.com/cb'],
   [['http://localhost'], 'http://localhost:3000/x'], // loopback without a port: any port
   [['http://127.0.0.1'], 'http://127.0.0.1:8080/'],
 ]
@@ -132,6 +136,30 @@ const no = [
   [['https://xpmarket.com'], 'https://xpmarket.com/cb\u0000'],
   [['https://xpmarket.com'], '\thttps://xpmarket.com/cb'],
   [['myapp://'], 'myapp://call\nback'],
+  // A registered path: that path or a path below it, not a longer name
+  [['https://xpmarket.com/call'], 'https://xpmarket.com/callback'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cbx'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb.html'],
+  [['https://xpmarket.com/cb/*'], 'https://xpmarket.com/cbx/done'],
+  // The host as text: no percent code, no character that a parser drops or maps
+  [['https://xpmarket.com'], 'https://xpmarket.com\u00ad\u00ad/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket\u00ad.com/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket%2Ecom/cb'],
+  [['https://xp-market.com'], 'https://xp%2Dmarket.com/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com\u200b/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket\uff0ecom/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com /cb'],
+  // The path: no empty part, no percent code of a slash, backslash, dot, percent sign, tab, line break, NUL
+  [['https://xpmarket.com'], 'https://xpmarket.com//other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb//other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/%2f%2fother.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/%252f%252fother.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/%5C%5Cother.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/%0d%0aLocation:%20https://other.example'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb%250d%250aX'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb/%2e%2e/x'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb%00'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb%09x'],
   [['https://xpmarket.com'], ''],
   [['https://xpmarket.com'], 'not a url'],
   [[''], 'https://xpmarket.com'],
