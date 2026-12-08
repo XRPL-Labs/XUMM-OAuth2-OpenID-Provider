@@ -49,6 +49,9 @@ const yes = [
   [['https://my_app.example.com'], 'https://my_app.example.com/cb'],
   [['http://localhost'], 'http://localhost:3000/x'], // loopback without a port: any port
   [['http://127.0.0.1'], 'http://127.0.0.1:8080/'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb?name=a b&city=caf\u00e9'], // the query is data
+  [['https://xpmarket.com'], 'HTTPS://xpmarket.com/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/caf%C3%A9'],
 ]
 const no = [
   [['https://xpmarket.com'], 'https://xpmarket.com.attacker.net/cb'],
@@ -160,6 +163,31 @@ const no = [
   [['https://xpmarket.com'], 'https://xpmarket.com/cb/%2e%2e/x'],
   [['https://xpmarket.com'], 'https://xpmarket.com/cb%00'],
   [['https://xpmarket.com'], 'https://xpmarket.com/cb%09x'],
+  // White space before the URI, or a web URI without `//` + host: a URL parser reads it as a web URI, so it gets
+  // no way around the rules for the host and the path (seen 2026-12-08: a space + soft hyphens after the host)
+  [['https://xpmarket.com'], ' https://xpmarket.com/cb'],
+  [['https://xpmarket.com'], ' https://xpmarket.com' + '\u00ad'.repeat(250) + '/other.example'],
+  [['https://xpmarket.com'], '  https://xpmarket.com\u00ad/cb'],
+  [['https://xpmarket.com'], ' https://@xpmarket.com\u00ad/cb'],
+  [['https://xpmarket.com'], '\u00a0https://xpmarket.com/cb'],
+  [['https://xpmarket.com'], '\ufeffhttps://xpmarket.com/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb '],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb?x=1 '],
+  [['https://xpmarket.com'], 'https:/xpmarket.com/cb'],
+  [['https://xpmarket.com'], 'https:xpmarket.com/cb'],
+  [['https://xpmarket.com'], 'https:/xpmarket.com\u00ad/cb'],
+  [['https://xpmarket.com'], 'https:///xpmarket.com/cb'],
+  [['https://xpmarket.com'], 'HTTPS:/xpmarket.com%2f/cb'],
+  [['https://xpmarket.com'], 'https ://xpmarket.com/cb'],
+  // Before the query: only visible ASCII characters
+  [['https://xpmarket.com'], 'https://xpmarket.com/a b'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb\u00ad'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb\u200b/x'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/caf\u00e9'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb?x=1\u200by'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb#x\u202ey'],
+  [['myapp://'], ' myapp://callback'],
+  [['myapp://callback'], 'myapp://callback\u00ad'],
   [['https://xpmarket.com'], ''],
   [['https://xpmarket.com'], 'not a url'],
   [[''], 'https://xpmarket.com'],

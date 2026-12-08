@@ -48,10 +48,13 @@ const pathAllowed = (registered, requested) => {
 //   differ from the host another reader of the URI sees. A name with other characters: use its `xn--` form.
 // - The path has no empty part (`//`) and no percent code of a slash, backslash, dot, percent sign, tab, line break
 //   or NUL: a site that reads its own path can take such a part for another site or for a header line.
+// - It starts with `http://` or `https://` and a host. A URL parser also reads `https:/host`, `https:host` and a URI
+//   with white space before it as a web URI: for such text the rules above would not run, so it is refused.
 const WEB_URI = /^https?:\/\/([^/?#]*)([^?#]*)/i
 const webUriTextAllowed = uri => {
   const m = String(uri).match(WEB_URI)
-  if (!m) return true
+  if (!m) return !/^\s*https?\s*:/i.test(String(uri))
+  if (m[1] === '') return false
   if (!/^[a-z0-9._:[\]-]*$/i.test(m[1])) return false
   if (m[2].includes('//') || /%(2f|5c|2e|25|0d|0a|09|00)/i.test(m[2])) return false
   return true
@@ -107,6 +110,12 @@ module.exports = function redirectUriCheck(dbresult, uri) {
   // A URI has no backslash before its query (RFC 3986). A browser reads `\` as `/`, other URL readers do not: the
   // host that is checked here must be the host for every reader of the URI
   if (uri.split(/[?#]/)[0].includes('\\')) return false
+  // The part before the query has only visible ASCII characters: no white space (also not before the URI: until
+  // 2026-12-08 a space before `https://` made the rules for a web URI not run) and no invisible or other non-ASCII
+  // character (soft hyphen, zero width space, ...). Such a character in a path or host: use its percent / `xn--` form.
+  if (!/^[\x21-\x7e]+$/.test(uri.split(/[?#]/)[0])) return false
+  // The query and the fragment are data, but have no invisible character and no white space at the end
+  if (uri !== uri.trim() || /[\p{Cf}\p{Zl}\p{Zp}]/u.test(uri)) return false
   if (!webUriTextAllowed(uri)) return false
   const registered = dbresult?.[0]?.[0]?.['redirect-url']
   if (typeof registered !== 'string') return false
