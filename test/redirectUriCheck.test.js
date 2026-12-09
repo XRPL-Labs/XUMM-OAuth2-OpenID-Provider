@@ -9,6 +9,14 @@ const yes = [
   [['https://xpmarket.com'], 'https://xpmarket.com/'],
   [['https://xpmarket.com'], 'https://xpmarket.com/callback?x=1#y'],
   [['https://xpmarket.com'], 'https://xpmarket.com/callback?path=a\\b#c\\d'], // a backslash after the `?` is data
+  // A fragment is data for the page: a route, a section, the result of another sign in
+  [['https://xpmarket.com'], 'https://xpmarket.com/#/account'],
+  [['https://xpmarket.com'], 'https://xpmarket.com#'],
+  [['https://xpmarket.com/dashboard.html'], 'https://xpmarket.com/dashboard.html#section'],
+  [['http://localhost:9000'], 'http://localhost:9000/#/escrow'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/#!/a/b/1'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/#access_token=a.b-c_d&token_type=bearer&user=a%40b.io'],
+  [['myapp://callback'], 'myapp://callback#x'],
   [['https://xpmarket.com/'], 'https://xpmarket.com/callback'],
   [['https://XPMarket.com'], 'https://xpmarket.com/callback'],
   [['https://xpmarket.com'], 'https://XPMARKET.COM/callback'],
@@ -113,6 +121,20 @@ const no = [
   [['file:///C:/Users/dev/app/'], 'file:///C:/Users/other/'],
   [['myapp://callback'], 'myapp://callbackx'],
   [['myapp://callback'], 'otherapp://callback'],
+  // A fragment with an `@`: a reader that takes the text before the last `@` as user info sees another host
+  [['https://xpmarket.com'], 'https://xpmarket.com#@attacker.net'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/#@attacker.net'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb#@attacker.net/'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb?x=1#@attacker.net'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/#/route@attacker.net'],
+  [['https://xpmarket.com'], 'https://xpmarket.com#x#@attacker.net'],
+  [['http://localhost'], 'http://localhost:9000#@attacker.net'],
+  [['myapp://callback'], 'myapp://callback#@attacker.net'],
+  [['myapp://'], 'myapp://callback#@attacker.net'],
+  // The percent code of `#` in the host part is not a fragment: the host has no percent code
+  [['https://xpmarket.com'], 'https://xpmarket.com%23%40attacker.net'],
+  [['https://xpmarket.com'], 'https://xpmarket.com%23x'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb%23x'], // not the registered path
   // A backslash before the query: a browser reads it as `/`, other URL readers do not
   [['https://xpmarket.com'], 'https://xpmarket.com\\@other.example/cb'],
   [['https://xpmarket.com'], 'https://xpmarket.com\\\\@other.example/cb'],
