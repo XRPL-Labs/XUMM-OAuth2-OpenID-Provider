@@ -116,11 +116,12 @@ module.exports = function redirectUriCheck(dbresult, uri) {
   if (!/^[\x21-\x7e]+$/.test(uri.split(/[?#]/)[0])) return false
   // The query and the fragment are data, but have no invisible character and no white space at the end
   if (uri !== uri.trim() || /[\p{Cf}\p{Zl}\p{Zp}]/u.test(uri)) return false
-  // The fragment is data for the page (`#/route`, `#section`: pages with such a route send theirs), but it has no `@`:
-  // a reader that takes the text before the last `@` as user info would see another host than the host that is
-  // checked here. (No sign in of a real site had one; a page that needs an `@` there: use `%40`.)
-  const fragmentAt = uri.indexOf('#')
-  if (fragmentAt > -1 && uri.slice(fragmentAt).includes('@')) return false
+  // The query and the fragment are data for the page (`?x=1`, `#/route`, `#section`: pages with such a route send
+  // theirs), but they have no `@`: a reader that takes the text before the last `@` as user info would see another host
+  // than the host that is checked here. (No sign in of a real site had one; a value with an `@`, such as a mail
+  // address: use `%40`.)
+  const dataAt = uri.search(/[?#]/)
+  if (dataAt > -1 && uri.slice(dataAt).includes('@')) return false
   if (!webUriTextAllowed(uri)) return false
   const registered = dbresult?.[0]?.[0]?.['redirect-url']
   if (typeof registered !== 'string') return false

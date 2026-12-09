@@ -17,6 +17,9 @@ const yes = [
   [['https://xpmarket.com'], 'https://xpmarket.com/#!/a/b/1'],
   [['https://xpmarket.com'], 'https://xpmarket.com/#access_token=a.b-c_d&token_type=bearer&user=a%40b.io'],
   [['myapp://callback'], 'myapp://callback#x'],
+  // A query is data for the page; an `@` in a value is sent as its percent code
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb?mail=a%40b.io&next=%2Fhome'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb?x=1&y=2#/route?z=3'],
   [['https://xpmarket.com/'], 'https://xpmarket.com/callback'],
   [['https://XPMarket.com'], 'https://xpmarket.com/callback'],
   [['https://xpmarket.com'], 'https://XPMARKET.COM/callback'],
@@ -131,6 +134,15 @@ const no = [
   [['http://localhost'], 'http://localhost:9000#@attacker.net'],
   [['myapp://callback'], 'myapp://callback#@attacker.net'],
   [['myapp://'], 'myapp://callback#@attacker.net'],
+  // A query with an `@`: the same
+  [['https://xpmarket.com'], 'https://xpmarket.com?@attacker.net'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/?@attacker.net'],
+  [['https://xpmarket.com'], 'https://xpmarket.com?x=@attacker.net'],
+  [['https://xpmarket.com/cb'], 'https://xpmarket.com/cb?x=1&y=a@attacker.net/cb'],
+  [['https://xpmarket.com'], 'https://xpmarket.com/cb?next=https://xpmarket.com@attacker.net'],
+  [['http://localhost'], 'http://localhost:9000?@attacker.net'],
+  [['myapp://callback'], 'myapp://callback?@attacker.net'],
+  [['myapp://'], 'myapp://anything/else?x=@attacker.net'],
   // The percent code of `#` in the host part is not a fragment: the host has no percent code
   [['https://xpmarket.com'], 'https://xpmarket.com%23%40attacker.net'],
   [['https://xpmarket.com'], 'https://xpmarket.com%23x'],
