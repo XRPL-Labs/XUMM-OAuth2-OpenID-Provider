@@ -134,6 +134,7 @@ class XummSdk {
         sdk.getCalls++
         await new Promise(resolve => setImmediate(resolve))
         const result = sdk.results[uuid]
+        if (typeof result === 'function') return result()
         if (result instanceof Error) throw result
         return result === undefined ? null : result
       }
@@ -581,6 +582,56 @@ const suite = async () => {
     // Signed, but the answer has no account
     const noAccount = await start(IMPLICIT, id => signed(id, { account: null }))
     refusedPage((await call(signin, { query: noAccount.ret })).res, REJECTED)
+  }
+
+  // 7b. The Xaman API gives no answer (network, gateway) on the read of the result: the read is made again. The
+  //     sign-in goes on when a next try gets the answer; with no answer at all the user gets a clear text and the
+  //     sign-in is not used up (the page can be loaded again).
+  {
+    const xamanApiRetry = require('../fn/xamanApiRetry')
+    xamanApiRetry.waits.read = [1, 1]
+    const noAnswer = () => Object.assign(new Error('Unexpected response from XUMM API [GET:payload]'), { stack: 'FetchError: request to https://xumm.test/api/v1/platform/payload/x failed, reason: read ECONNRESET\n    at somewhere' })
+
+    // No answer two times, then the result: signed in, 3 calls
+    {
+      const { uuid, ret } = await start(IMPLICIT, signed)
+      const result = sdk.results[uuid]
+      let failures = 2
+      sdk.results[uuid] = () => { if (failures-- > 0) throw noAnswer(); return result }
+      const before = sdk.getCalls
+      const { res } = await call(signin, { query: ret })
+      ok(res.kind === 'html' && res.statusCode === 200, 'signed in after the tries')
+      eq(sdk.getCalls - before, 3)
+      ok(logged.some(line => /^Sign in return: no answer of the Xaman API, next try .* reason: read ECONNRESET/.test(line)), 'the log has the reason of the failed try')
+      ok(!logged.some(line => /xumm\.test\/api/.test(line)), 'no URL in the log')
+    }
+
+    // No answer three times: the clear text with status 503, nothing used up; the page loaded again signs in
+    {
+      const { uuid, ret } = await start(IMPLICIT, signed)
+      const result = sdk.results[uuid]
+      sdk.results[uuid] = () => { throw noAnswer() }
+      const before = sdk.getCalls
+      const down = await call(signin, { query: ret, json: true })
+      eq(down.res.statusCode, 503)
+      eq(down.res.value.error, 'xaman_api_unavailable')
+      ok(/load this page again/.test(down.res.value.error_description), 'the text says what to do')
+      eq(sdk.getCalls - before, 3)
+      eq(Number(challengeRow(uuid).consumed || 0), 0)
+      sdk.results[uuid] = result
+      const again = await call(signin, { query: ret })
+      ok(again.res.kind === 'html' && again.res.statusCode === 200, 'the page loaded again signs in')
+    }
+
+    // A refusal of the API is an answer: one call, the error of before
+    {
+      const { ret } = await start(IMPLICIT, new Error('Error code 404, see XUMM Dev Console, reference: 11111111-2222-4333-8444-555555555555'))
+      const before = sdk.getCalls
+      const refused = await call(signin, { query: ret, json: true })
+      eq(refused.res.statusCode, 500)
+      eq(refused.res.value.error, 'handle_signin_fatal')
+      eq(sdk.getCalls - before, 1)
+    }
   }
 
   // 8. An error of the API or of the datastore = the error answer, and the sign-in is not used up by it

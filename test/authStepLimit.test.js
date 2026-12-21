@@ -95,6 +95,7 @@ class XummSdk {
     this.payload = {
       create: async (payload, returnErrors = false) => {
         sdk.returnErrors.push(returnErrors)
+        if (sdk.fetchFailsOnce) { sdk.fetchFailsOnce = false; throw new Error('Unexpected response from XUMM API [POST:payload]') }
         if (sdk.fetchFails) throw new Error('Unexpected response from XUMM API [POST:payload]')
         if (sdk.apiAnswer) {
           if (returnErrors) throwIfError(sdk.apiAnswer)
@@ -122,6 +123,8 @@ const realLog = console.log
 const logged = []
 console.log = (...args) => { logged.push(args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ')) }
 const { auth, signin } = require('../functions')
+// The wait before the next try of a call to the Xaman API: short in this suite
+require('../fn/xamanApiRetry').waits.create = [1]
 const limitModule = require('../fn/authStartLimit')
 const { authStartLimit, createAuthStartLimit, callerAddress } = limitModule
 
@@ -533,8 +536,22 @@ const suite = async () => {
         // One log line per request: the kind, the client, the code and the reference of the API
         const lines = logged.filter(line => line.startsWith('Sign in not started'))
         eq(lines.length, 2)
-        eq(lines[0], c.api ? `Sign in not started ${c.type} ${CLIENT_A} ${c.api.error.code} ${REFERENCE}` : `Sign in not started ${c.type} ${CLIENT_A} - -`)
+        // No answer of the API: the line also has the reason, and the call was made 2 times (one more try)
+        eq(lines[0], c.api ? `Sign in not started ${c.type} ${CLIENT_A} ${c.api.error.code} ${REFERENCE}` : `Sign in not started ${c.type} ${CLIENT_A} - - Error: Unexpected response from XUMM API [POST:payload]`)
+        eq(logged.filter(line => line.startsWith('Sign in start: no answer of the Xaman API, next try')).length, c.fetchFails ? 2 : 0)
       }
+    }
+    // The API gives no answer one time: the next try makes the sign request and the user goes on
+    for (const flow of FLOWS) {
+      newWindow()
+      const requests = sdk.created.length
+      logged.length = 0
+      sdk.fetchFailsOnce = true
+      const { res } = await call(auth, { query: startQuery(flow), address: '192.0.2.61' })
+      eq(res.kind, 'redirect', 'the user is sent to the sign request')
+      eq(sdk.created.length, requests + 1, 'one sign request')
+      eq(logged.filter(line => line.startsWith('Sign in start: no answer of the Xaman API, next try')).length, 1)
+      eq(logged.filter(line => line.startsWith('Sign in not started')).length, 0)
     }
     ok(sdk.returnErrors.length > 0 && sdk.returnErrors.every(value => value === true), 'the SDK is always asked for its errors')
 
