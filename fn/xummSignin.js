@@ -8,6 +8,7 @@ const oauthErrorRedirect = require('./oauthErrorRedirect')
 const renderPkceRedirect = require('./renderPkceRedirect')
 const signinInstruction = require('./signinInstruction')
 const xamanApiError = require('./xamanApiError')
+const xamanApiRetry = require('./xamanApiRetry')
 
 const genHash = function genHash (client, token) {
   const _token = token || crypto.randomBytes(12).toString('hex')
@@ -130,7 +131,8 @@ module.exports = {
       const force_network = String(req.query?.force_network || '').trim().toUpperCase()
       const signers = String(req.query?.signers || '').trim()
 
-      const payload = await Sdk.payload.create({
+      // No answer of the Xaman API (network, gateway): one more try, see fn/xamanApiRetry.js
+      const payload = await xamanApiRetry(() => Sdk.payload.create({
         options: {
           force_network: force_network.match(/^[A-Z]+$/) ? force_network : undefined,
           signers: signers.match(/^r[a-zA-Z0-9]{10,}/) ? signers.split(',').map(s => s.trim()) : undefined,
@@ -145,7 +147,9 @@ module.exports = {
         txjson: {
           TransactionType: 'SignIn'
         }
-      }, true) // returnErrors: a refusal of the API comes as an error with its code. Without it the SDK gives null.
+      }, true), // returnErrors: a refusal of the API comes as an error with its code. Without it the SDK gives null.
+      xamanApiRetry.waits.create,
+      e => console.log('Sign in start: no answer of the Xaman API, next try', String(req.query?.client_id), xamanApiRetry.reason(e)))
 
       if (payload && typeof payload?.uuid === 'string') {
         // The flow's own token is stored with the challenge (`__t`): the return step must come with the same one.
@@ -168,7 +172,7 @@ module.exports = {
       // limited, disabled, ...), with the status that goes with it: see fn/xamanApiError.js. The log line has the
       // client, the code and the reference of the API; the text of an error that is not of the API stays in the log.
       const answer = xamanApiError(e)
-      console.log('Sign in not started', answer.type, String(req.query?.client_id), answer.fromApi ? `${answer.code ?? '-'} ${answer.reference ?? '-'}` : String(e?.message))
+      console.log('Sign in not started', answer.type, String(req.query?.client_id), answer.fromApi ? `${answer.code ?? '-'} ${answer.reference ?? '-'}` : String(e?.message), ...(xamanApiRetry.noAnswer(e) ? [xamanApiRetry.reason(e)] : []))
       return returnError(req, res, answer.type, answer.message, answer.status, {})
     }
 
@@ -219,7 +223,20 @@ module.exports = {
               }
 
               const Sdk = await getSdkByClient(challengeData.client_id)
-              const signInResult = await Sdk.payload.get(payloadId)
+              // The result of the sign request. No answer of the Xaman API (network, gateway): the read is made
+              // again (fn/xamanApiRetry.js). Still no answer: a clear text. Nothing is used up, so the user can load
+              // the page again.
+              let signInResult
+              try {
+                signInResult = await xamanApiRetry(
+                  () => Sdk.payload.get(payloadId),
+                  xamanApiRetry.waits.read,
+                  e => console.log('Sign in return: no answer of the Xaman API, next try', clientId, payloadId, xamanApiRetry.reason(e)))
+              } catch (e) {
+                if (!xamanApiRetry.noAnswer(e)) throw e
+                console.log('Sign in return: no answer of the Xaman API', clientId, payloadId, xamanApiRetry.reason(e))
+                return returnError(req, res, 'xaman_api_unavailable', 'The Xaman API gave no answer. Your sign in is not lost: please load this page again in a moment.', 503, {})
+              }
               const account = signInResult?.response?.account
 
               if (!signInResult?.meta?.signed || !account) {
