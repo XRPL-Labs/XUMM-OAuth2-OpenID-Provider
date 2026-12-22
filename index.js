@@ -97,6 +97,12 @@ app.use('(/oauth)?/token', token)
 
 app.use('(/oauth)?/assets', express.static('./assets'))
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   console.log(`Service listening at :${config.port}`)
 })
+
+// The reverse proxy in front keeps its connections to this service open and uses them again (idle for up to 60 s).
+// The default of Node is to close a connection that is idle for 5 s: a request that the proxy sends at that moment
+// gets no answer (502 at the proxy; a POST is not sent again). So: keep an idle connection longer than the proxy does.
+server.keepAliveTimeout = 75_000
+server.headersTimeout = 80_000 // must be more than keepAliveTimeout
