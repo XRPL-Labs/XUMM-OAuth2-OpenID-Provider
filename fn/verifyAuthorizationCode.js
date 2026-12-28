@@ -87,6 +87,12 @@ module.exports = async function verifyAuthorizationCode (authorizationCode, clie
       throw new Error('Invalid authorization code.')
     }
 
+    if (codeVerifier === undefined && entry.code_challenge) {
+      // Only a log line, nothing is refused: how many clients start with a code challenge and end with the client
+      // secret alone. The count is the base for a later rule that such a code needs its code verifier.
+      console.log('verifyAuthorizationCode: a code with a code challenge was used without a code verifier', entry.client_id)
+    }
+
     return entry
   } catch (error) {
     console.log('verifyAuthorizationCode error', error?.message)

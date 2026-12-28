@@ -11,6 +11,7 @@ const express = require('express')
 const helmet = require('helmet')
 
 const bodyParser = require('body-parser')
+const textParameters = require('./fn/textParameters')
 
 const app = express()
 
@@ -60,6 +61,8 @@ app.use((req, res, next) => {
 })
 
 app.use(bodyParser.urlencoded({ extended: false }))
+// After both body parsers: the parameters of a client, a user or a code are text (fn/textParameters.js)
+app.use(textParameters)
 
 app.use('(/oauth)?/certs', async (req, res) => {
   res.json({keys: config.openid.certs})
